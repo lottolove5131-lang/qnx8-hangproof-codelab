@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Zero-Hardware QNX 8.0 RTOS Codelab — Hang-Proof IPC, QEMU &amp; Static Analysis</title>
+  <meta name="description" content="Hands-on 8-step interactive codelab for QNX Neutrino 8.0 (QNX Everywhere): boot QNX 8.0 on QEMU, fix 8 real-time hazards with live in-browser qnxlint, harden secpol, and gate CI with SARIF." />
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #11182c;
+      --surface: #17213b;
+      --ink: #eef2ff;
+      --muted: #94a3b8;
+      --border: #263354;
+      --cyan: #38bdf8;
+      --emerald: #34d399;
+      --amber: #fbbf24;
+      --rose: #fb7185;
+      --code-bg: #090e1a;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; line-height: 1.62; }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .topbar { position: sticky; top: 0; z-index: 30; background: rgba(11,16,32,0.92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .brand { font-weight: 800; font-size: 16px; display: flex; align-items: center; gap: 10px; }
+    .pill { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(56,189,248,0.14); color: var(--cyan); border: 1px solid rgba(56,189,248,0.3); text-transform: uppercase; letter-spacing: 0.04em; }
+    .progress-wrap { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+    .prog-bar { width: 140px; height: 8px; background: var(--surface); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+    .prog-fill { height: 100%; background: linear-gradient(90deg, var(--cyan), var(--emerald)); width: 12.5%; transition: width .25s ease; }
+    .layout { max-width: 1220px; margin: 0 auto; display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 24px; padding: 24px 20px 64px; }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .sidebar { position: static !important; } }
+    .sidebar { position: sticky; top: 76px; align-self: start; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+    .sidebar h2 { margin: 4px 8px 10px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .step-nav { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    .step-btn { width: 100%; text-align: left; background: transparent; border: 1px solid transparent; color: var(--muted); padding: 10px 10px; border-radius: 9px; cursor: pointer; display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; transition: all .15s ease; }
+    .step-btn:hover { background: var(--surface); color: var(--ink); }
+    .step-btn.active { background: rgba(56,189,248,0.12); border-color: rgba(56,189,248,0.4); color: var(--ink); }
+    .step-num { width: 22px; height: 22px; border-radius: 50%; background: var(--surface); border: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; flex-shrink: 0; }
+    .step-btn.done .step-num { background: var(--emerald); color: #052e16; border-color: var(--emerald); font-weight: 800; }
+    .main-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px 30px; min-height: 620px; }
+    @media (max-width: 600px) { .main-card { padding: 20px 16px; } }
+    .step-pane { display: none; }
+    .step-pane.active { display: block; }
+    .step-pane h1 { margin: 0 0 10px; font-size: clamp(22px, 3vw, 30px); line-height: 1.2; letter-spacing: -0.02em; }
+    .step-meta { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; font-size: 12px; color: var(--muted); }
+    .code-wrap { position: relative; margin: 14px 0 18px; }
+    pre { margin: 0; background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.55; color: #e2e8f0; }
+    .copy-btn { position: absolute; top: 8px; right: 8px; background: var(--surface); color: var(--cyan); border: 1px solid var(--border); border-radius: 7px; padding: 4px 10px; font-size: 11px; font-weight: 700; cursor: pointer; }
+    .copy-btn:hover { background: #1e2d52; }
+    .callout { border-left: 4px solid var(--cyan); background: rgba(56,189,248,0.08); padding: 12px 16px; border-radius: 0 10px 10px 0; margin: 16px 0; font-size: 14px; }
+    .callout.warn { border-color: var(--amber); background: rgba(251,191,36,0.08); }
+    .callout.ok { border-color: var(--emerald); background: rgba(52,211,153,0.08); }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 720px) { .grid-2 { grid-template-columns: 1fr; } }
+    textarea.editor { width: 100%; min-height: 320px; background: var(--code-bg); color: #e2e8f0; border: 1px solid var(--border); border-radius: 10px; padding: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5; resize: vertical; }
+    .btn { display: inline-flex; align-items: center; gap: 8px; background: var(--cyan); color: #082f49; font-weight: 800; font-size: 13px; padding: 9px 16px; border-radius: 9px; border: 0; cursor: pointer; }
+    .btn:hover { filter: brightness(1.08); }
+    .btn-sec { background: var(--surface); color: var(--ink); border: 1px solid var(--border); font-weight: 700; }
+    .btn-sec:hover { background: #223055; }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 14px; }
+    .finding { background: var(--surface); border-left: 4px solid var(--amber); border-radius: 0 9px 9px 0; padding: 10px 14px; margin-bottom: 10px; font-size: 13px; }
+    .finding.error { border-color: var(--rose); }
+    .finding.info { border-color: var(--cyan); }
+    .finding-head { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 4px; }
+    .sev-error { color: var(--rose); }
+    .sev-warning { color: var(--amber); }
+    .sev-info { color: var(--cyan); }
+    .footer-nav { display: flex; justify-content: space-between; margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--border); }
+    table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--cyan); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+    .quiz-q { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+    .quiz-q label { display: block; margin: 6px 0; font-size: 13.5px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="pill">QNX SDP 8.0 Codelab</span>
+      <span>Zero-Hardware QNX 8.0 RTOS Lab: Hang-Proof IPC, QEMU &amp; Static Analysis</span>
+    </div>
+    <div class="progress-wrap">
+      <span id="progText">Step 1 of 8</span>
+      <div class="prog-bar"><div class="prog-fill" id="progFill"></div></div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <h2>8-Step Interactive Lab (25 min)</h2>
+      <ul class="step-nav" id="stepNav"></ul>
+      <div class="callout" style="margin-top:16px;font-size:12px;">
+        <strong>Zero Hardware Needed:</strong> Runs 100% on Windows WSL2, Linux, or macOS with free <em>QNX Everywhere</em> + QEMU, plus a live in-browser <code>qnxlint</code> engine in Step 4.
+      </div>
+    </aside>
+
+    <main class="main-card">
+      <!-- STEP 1 -->
+      <section class="step-pane active" data-step="0">
+        <div class="step-meta"><span>⏱ 3 min</span><span>🎯 Target: QNX Neutrino 8.0</span><span>💻 Windows WSL2 / Linux</span></div>
+        <h1>1. Set Up Free QNX Everywhere &amp; Host Toolchain</h1>
+        <p>QNX Neutrino 8.0 is a deterministic microkernel RTOS where drivers, filesystems, and network stacks run in isolated user-space processes communicating via synchronous message passing. With <strong>QNX Everywhere</strong> (free non-commercial license) and <strong>QEMU</strong>, you can cross-compile, statically audit, and boot real QNX 8.0 binaries on any laptop—zero Raspberry Pi required.</p>
+        <svg viewBox="0 0 760 155" style="width:100%;height:auto;background:#090e1a;border:1px solid #263354;border-radius:10px;margin:12px 0;">
+          <rect x="20" y="34" width="170" height="86" rx="10" fill="#17213b" stroke="#38bdf8" />
+          <text x="105" y="66" text-anchor="middle" fill="#eef2ff" font-size="13" font-weight="700">Client Thread</text>
+          <text x="105" y="88" text-anchor="middle" fill="#94a3b8" font-size="11">TimerTimeout() +</text>
+          <text x="105" y="104" text-anchor="middle" fill="#38bdf8" font-size="11">MsgSend(coid, req)</text>
+          <line x1="190" y1="64" x2="292" y2="64" stroke="#38bdf8" stroke-width="2" />
+          <polygon points="292,59 302,64 292,69" fill="#38bdf8" />
+          <rect x="304" y="24" width="152" height="106" rx="10" fill="#0f293a" stroke="#34d399" />
+          <text x="380" y="56" text-anchor="middle" fill="#34d399" font-size="13" font-weight="700">QNX 8.0 Kernel</text>
+          <text x="380" y="78" text-anchor="middle" fill="#cbd5e1" font-size="11">Priority Inheritance</text>
+          <text x="380" y="96" text-anchor="middle" fill="#cbd5e1" font-size="11">Zero-Copy IPC</text>
+          <text x="380" y="114" text-anchor="middle" fill="#cbd5e1" font-size="11">secpol Abilities</text>
+          <line x1="456" y1="64" x2="558" y2="64" stroke="#34d399" stroke-width="2" />
+          <polygon points="558,59 568,64 558,69" fill="#34d399" />
+          <rect x="570" y="34" width="170" height="86" rx="10" fill="#17213b" stroke="#fbbf24" />
+          <text x="655" y="66" text-anchor="middle" fill="#eef2ff" font-size="13" font-weight="700">Resource Server</text>
+          <text x="655" y="88" text-anchor="middle" fill="#94a3b8" font-size="11">MsgReceive(chid)</text>
+          <text x="655" y="104" text-anchor="middle" fill="#fbbf24" font-size="11">MsgReply(rcvid, 0)</text>
+          <line x1="570" y1="96" x2="200" y2="96" stroke="#fbbf24" stroke-width="2" stroke-dasharray="5 4" />
+          <polygon points="200,91 190,96 200,101" fill="#fbbf24" />
+        </svg>
+        <div class="code-wrap"><button class="copy-btn">Copy</button><pre># 1. Inside WSL2 Ubuntu / Linux, activate QNX SDP 8.0 environment
+source ~/qnx800/qnxsdp-env.sh
+qcc -V | head -n 5
+
+# 2. Clone the zero-dependency host static analyzer (Node.js 20+)
+git clone https://github.com/lottolove5131-lang/qnxlint.git
+cd qnxlint &amp;&amp; npm test</pre></div>
+        <div class="callout ok"><strong>What you will build:</strong> You will diagnose 8 real-time bugs in a broken QNX 8.0 motor controller, run static analysis directly in this browser, harden privileges with <code>secpol</code>, cross-compile for QEMU x86_64/aarch64, and wire SARIF output into GitHub Code Scanning.</div>
+      </section>
+
+      <!-- STEP 2 -->
+      <section class="step-pane" data-step="1">
+        <div class="step-meta"><span>⏱ 4 min</span><span>🖥️ Zero-Hardware Target</span></div>
+        <h1>2. Boot QNX 8.0 in QEMU (x86_64 &amp; aarch64)</h1>
+        <p>QNX SDP 8.0 ships ready-to-boot QEMU reference images through QNX Software Center (<em>QNX 8.0 Quick Start Target Image</em>). Use port-forwarding on user-mode networking so you can <code>scp</code> binaries and inspect live threads via <code>ssh</code> without root bridge privileges.</p>
+        <div class="code-wrap"><button class="copy-btn">Copy</button><pre># Install QEMU inside WSL2 / Ubuntu
+sudo apt-get update &amp;&amp; sudo apt-get install -y qemu-system-x86 qemu-system-arm
+
+# Launch QNX 8.0 x86_64 target with SSH forwarded to localhost:2222
+qemu-system-x86_64 \
+  -m 1024 -smp 2 -nographic \
+  -drive file=qnx800-x86_64.img,format=raw,if=virtio \
+  -netdev user,id=net0,hostfwd=tcp::2222-:22 \
+  -device virtio-net-pci,netdev=net0
+
+# In a second terminal, verify target kernel &amp; process list
+ssh -p 2222 qnxuser@127.0.0.1 "uname -a &amp;&amp; pidin info"</pre></div>
+        <div class="callout warn"><strong>IFS Buildfile Check (Rules QNX010 &amp; QNX011):</strong> Before generating a custom boot image with <code>mkifs</code>, always ensure your <code>.build</code> file includes both a <code>startup-*</code> binary and <code>procnto-smp-instr</code> (or <code>procnto</code>). Missing either produces a silent black screen in QEMU.</div>
+      </section>
+
+      <!-- STEP 3 -->
+      <section class="step-pane" data-step="2">
+        <div class="step-meta"><span>⏱ 4 min</span><span>⚙️ Microkernel IPC</span></div>
+        <h1>3. Anatomy of a Hang-Proof QNX 8.0 Message Server</h1>
+        <p>Four classic RTOS mistakes freeze QNX systems in production—and every single one is invisible to a standard C compiler:</p>
+        <table>
+          <thead><tr><th>Hazard</th><th>Rule</th><th>Root Cause in QNX 8.0</th><th>Deterministic Fix</th></tr></thead>
+          <tbody>
+            <tr><td><strong>REPLY-blocked deadlock</strong></td><td><code>QNX001</code></td><td><code>MsgReceive()</code> handles a client message (<code>rcvid &gt; 0</code>) without calling <code>MsgReply()</code> or <code>MsgError()</code>.</td><td>Always reply on every branch when <code>rcvid &gt; 0</code>; skip reply only for pulses (<code>rcvid == 0</code>).</td></tr>
+            <tr><td><strong>Unbounded client wait</strong></td><td><code>QNX002</code></td><td><code>MsgSend()</code> blocks indefinitely if the target server crashes or stalls.</td><td>Arm <code>TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_REPLY, ...)</code> right before <code>MsgSend()</code>.</td></tr>
+            <tr><td><strong>Priority inversion</strong></td><td><code>QNX003</code></td><td>Default mutexes let medium-priority work preempt a low-priority lock holder blocking a high-priority thread.</td><td>Init mutex with <code>PTHREAD_PRIO_INHERIT</code>.</td></tr>
+            <tr><td><strong>Unsafe ISR work</strong></td><td><code>QNX004</code></td><td>Calling <code>printf()</code>, <code>malloc()</code>, or <code>pthread_mutex_lock()</code> inside <code>InterruptAttach()</code> handler.</td><td>Return a <code>struct sigevent*</code> (or use <code>InterruptAttachEvent()</code>) and wake a real-time thread.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- STEP 4 — LIVE IN-BROWSER PLAYGROUND -->
+      <section class="step-pane" data-step="3">
+        <div class="step-meta"><span>⏱ 5 min</span><span>🧪 Live Browser Engine</span><span>Zero Install</span></div>
+        <h1>4. Live Interactive Playground: Audit &amp; Fix with <code>qnxlint</code></h1>
+        <p>Test all 11 QNX 8.0 safety rules right inside your browser. Load <code>motor_bad.c</code>, click <strong>Run Static Audit</strong>, inspect each real-time hazard, then compare with <code>motor_good.c</code> or edit the code live to eliminate every error.</p>
+        <div class="btn-row">
+          <button class="btn-sec" type="button" data-sample="bad">Load motor_bad.c (8 bugs)</button>
+          <button class="btn-sec" type="button" data-sample="good">Load motor_good.c (Clean)</button>
+          <button class="btn-sec" type="button" data-sample="driver">Load driver_mmio.c</button>
+          <button class="btn-sec" type="button" data-sample="ifs">Load bad.build (IFS)</button>
+          <button class="btn" type="button" id="runAuditBtn">▶ Run Static Audit</button>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label for="codeEditor" style="font-size:12px;color:var(--muted);display:block;margin-bottom:6px;">Source Buffer (<span id="bufName">motor_bad.c</span>)</label>
+            <textarea id="codeEditor" class="editor" spellcheck="false"></textarea>
+          </div>
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <span style="font-size:12px;color:var(--muted);">Live qnxlint Findings</span>
+              <span id="auditSummary" class="pill">Ready</span>
+            </div>
+            <div id="findingsBox" style="max-height:320px;overflow-y:auto;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 5 -->
+      <section class="step-pane" data-step="4">
+        <div class="step-meta"><span>⏱ 3 min</span><span>🛡️ Least Privilege</span></div>
+        <h1>5. Harden Hardware Drivers with <code>procmgr_ability()</code> &amp; <code>secpol</code></h1>
+        <p>QNX 8.0 strongly encourages dropping root privileges immediately after acquiring hardware resources. Rather than running a resource manager as UID 0, request only the specific ability required (for example <code>PROCMGR_AID_MEM_PHYS</code> or <code>PROCMGR_AID_IO</code>) and lock capabilities before entering your receive loop.</p>
+        <div class="code-wrap"><button class="copy-btn">Copy</button><pre>#include &lt;sys/procmgr.h&gt;
+#include &lt;sys/mman.h&gt;
+
+/* Request physical memory mapping ability, then drop root UID */
+procmgr_ability(0,
+    PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_MEM_PHYS,
+    PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_IO,
+    PROCMGR_AID_EOL);
+
+uintptr_t base = mmap_device_memory(NULL, 0x1000,
+    PROT_READ | PROT_WRITE | PROT_NOCACHE, 0, 0xFE200000);
+if (base == (uintptr_t)MAP_FAILED) { return EXIT_FAILURE; }</pre></div>
+        <div class="callout"><strong>Why <code>qnxlint</code> checks both:</strong> Rule <code>QNX005</code> accepts either <code>ThreadCtl(_NTO_TCTL_IO_PRIV, 0)</code> or <code>PROCMGR_AID_MEM_PHYS</code> for <code>mmap_device_memory()</code>—preventing false alarms on modern non-root QNX 8.0 drivers.</div>
+      </section>
+
+      <!-- STEP 6 -->
+      <section class="step-pane" data-step="5">
+        <div class="step-meta"><span>⏱ 3 min</span><span>📊 Microsecond Telemetry</span></div>
+        <h1>6. Cross-Compile, Deploy &amp; Measure IPC Latency on QEMU</h1>
+        <p>Once <code>qnxlint --fail-on warning</code> exits <code>0</code>, cross-compile with <code>qcc</code>, copy the ELF binary into your QEMU instance, and verify deterministic thread priorities and microsecond round-trip times using <code>ClockCycles()</code>.</p>
+        <div class="code-wrap"><button class="copy-btn">Copy</button><pre># Cross-compile clean motor_good.c for QNX 8.0 x86_64 (or gcc_ntoaarch64le for ARM64)
+qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -o motor_good examples/motor_good.c
+
+# Deploy to running QEMU target over forwarded SSH port 2222
+scp -P 2222 motor_good qnxuser@127.0.0.1:/tmp/motor_good
+
+# Run &amp; inspect real-time SCHED_FIFO priority (priority 40)
+ssh -p 2222 qnxuser@127.0.0.1 "/tmp/motor_good &amp; sleep 1 &amp;&amp; pidin -p motor_good threads"</pre></div>
+      </section>
+
+      <!-- STEP 7 -->
+      <section class="step-pane" data-step="6">
+        <div class="step-meta"><span>⏱ 2 min</span><span>🤖 CI/CD &amp; SARIF 2.1.0</span></div>
+        <h1>7. Gate Every Pull Request with SARIF 2.1.0 in GitHub Actions</h1>
+        <p>Catching QNX 8.0 hazards on every commit takes less than 50 milliseconds with zero QNX SDK installation on the CI runner. Emit standard <strong>SARIF 2.1.0</strong> so findings appear directly inline on GitHub pull request diffs.</p>
+        <div class="code-wrap"><button class="copy-btn">Copy</button><pre>name: QNX 8.0 Safety Gate
+on: [push, pull_request]
+jobs:
+  qnxlint:
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Run qnxlint SARIF scan
+        run: node src/cli.js --format sarif --fail-on error src/ &gt; qnx.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: qnx.sarif</pre></div>
+      </section>
+
+      <!-- STEP 8 -->
+      <section class="step-pane" data-step="7">
+        <div class="step-meta"><span>⏱ 3 min</span><span>🏆 Verification &amp; Quiz</span></div>
+        <h1>8. Knowledge Check &amp; Troubleshooting Matrix</h1>
+        <p>Verify your mastery of QNX Neutrino 8.0 deterministic IPC rules:</p>
+        <div id="quizBox"></div>
+        <div class="btn-row">
+          <button class="btn" type="button" id="gradeQuizBtn">Check My Answers</button>
+          <span id="quizScore" style="align-self:center;font-weight:700;font-size:14px;"></span>
+        </div>
+        <h3>Quick Troubleshooting Matrix</h3>
+        <table>
+          <thead><tr><th>Symptom</th><th>Likely Cause</th><th>Fix</th></tr></thead>
+          <tbody>
+            <tr><td>Client hangs forever in <code>REPLY</code> state</td><td>Server branch forgot <code>MsgReply</code>/<code>MsgError</code></td><td>Audit with <code>QNX001</code> &amp; arm <code>TimerTimeout</code> (<code>QNX002</code>)</td></tr>
+            <tr><td><code>SIGSEGV</code> on <code>in8()</code>/<code>out32()</code></td><td>Missing I/O privilege</td><td>Call <code>ThreadCtl(_NTO_TCTL_IO_PRIV, 0)</code> or grant <code>PROCMGR_AID_IO</code></td></tr>
+            <tr><td>QEMU boots to blank console</td><td>IFS missing <code>startup-*</code> or <code>procnto</code></td><td>Run <code>qnxlint</code> on <code>.build</code> file (<code>QNX010</code>/<code>QNX011</code>)</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <div class="footer-nav">
+        <button class="btn-sec" type="button" id="prevBtn">&larr; Previous Step</button>
+        <button class="btn" type="button" id="nextBtn">Next Step &rarr;</button>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const STEPS = [
+      '1. QNX Everywhere Setup',
+      '2. Boot QNX 8.0 on QEMU',
+      '3. Hang-Proof IPC Rules',
+      '4. Live qnxlint Playground',
+      '5. Least-Privilege secpol',
+      '6. Cross-Compile & Run',
+      '7. CI/CD SARIF Gate',
+      '8. Knowledge Check'
+    ];
+    let cur = 0;
+    const completed = new Set(JSON.parse(localStorage.getItem('qnx_lab_done') || '[]'));
+
+    const SAMPLES = {
+      bad: {
+        name: 'motor_bad.c',
+        code: `/* Motor controller sketch for QNX Neutrino 8.0 - deliberate real-time bugs */
+#include <stdio.h>
+#include <stdlib.h>
+#include <pthread.h>
+#include <sys/neutrino.h>
+#include <sys/mman.h>
+#include <hw/inout.h>
+
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static int g_speed;
+
+const struct sigevent *isr(void *area, int id) {
+    printf("tick\\n");
+    pthread_mutex_lock(&g_lock);
+    g_speed++;
+    pthread_mutex_unlock(&g_lock);
+    return NULL;
+}
+
+void *control_thread(void *arg) {
+    int chid = ChannelCreate(0);
+    struct _msg_info info;
+    char msg[64];
+    for (;;) {
+        int rcvid = MsgReceive(chid, msg, sizeof msg, &info);
+        char *copy = malloc(64);
+        printf("got %d\\n", rcvid);
+        free(copy);
+    }
+    return NULL;
+}
+
+int ask_sensor(int coid) {
+    char req[8] = "read", rep[8];
+    return MsgSend(coid, req, sizeof req, rep, sizeof rep);
+}
+
+int main(void) {
+    uintptr_t regs = mmap_device_io(0x20, 0x3F8);
+    pthread_t t;
+    pthread_create(&t, NULL, control_thread, NULL);
+    InterruptAttach(7, isr, NULL, 0, 0);
+    pthread_join(t, NULL);
+    return 0;
+}`
+      },
+      good: {
+        name: 'motor_good.c',
+        code: `/* Same motor controller after fixing every qnxlint finding */
+#include <pthread.h>
+#include <sched.h>
+#include <sys/neutrino.h>
+#include <sys/mman.h>
+#include <hw/inout.h>
+
+static pthread_mutex_t g_lock;
+static volatile int g_speed;
+
+const struct sigevent *isr(void *area, int id) {
+    static struct sigevent ev;
+    g_speed++;
+    return &ev;
+}
+
+void *control_thread(void *arg) {
+    int chid = ChannelCreate(0);
+    if (chid == -1) return NULL;
+    struct _msg_info info;
+    char msg[64], copy[64];
+    for (;;) {
+        int rcvid = MsgReceive(chid, msg, sizeof msg, &info);
+        if (rcvid > 0) {
+            copy[0] = msg[0];
+            MsgReply(rcvid, 0, copy, 1);
+        }
+    }
+    return NULL;
+}
+
+int ask_sensor(int coid) {
+    char req[8] = "read", rep[8];
+    uint64_t timeout = 5000000;
+    TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_REPLY, NULL, &timeout, NULL);
+    return MsgSend(coid, req, sizeof req, rep, sizeof rep);
+}
+
+int main(void) {
+    pthread_mutexattr_t ma;
+    pthread_mutexattr_init(&ma);
+    pthread_mutexattr_setprotocol(&ma, PTHREAD_PRIO_INHERIT);
+    pthread_mutex_init(&g_lock, &ma);
+
+    ThreadCtl(_NTO_TCTL_IO_PRIV, 0);
+    uintptr_t regs = mmap_device_io(0x20, 0x3F8);
+    (void)regs;
+
+    pthread_attr_t attr;
+    struct sched_param sp = { .sched_priority = 40 };
+    pthread_attr_init(&attr);
+    pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+    pthread_attr_setschedparam(&attr, &sp);
+    pthread_t t;
+    pthread_create(&t, &attr, control_thread, NULL);
+    pthread_join(t, NULL);
+    return 0;
+}`
+      },
+      driver: {
+        name: 'driver_mmio.c',
+        code: `#include <sys/resmgr.h>
+#include <sys/iofunc.h>
+#include <sys/mman.h>
+
+int main(void) {
+    dispatch_t *dpp = dispatch_create();
+    resmgr_attr_t rattr;
+    resmgr_connect_funcs_t cfuncs;
+    resmgr_io_funcs_t ifuncs;
+    iofunc_attr_t attr;
+    uintptr_t base = mmap_device_memory(NULL, 0x1000, PROT_READ|PROT_WRITE|PROT_NOCACHE, 0, 0xFE200000);
+    int id = resmgr_attach(dpp, &rattr, "/dev/sensor", _FTYPE_ANY, 0, &cfuncs, &ifuncs, &attr);
+    return id;
+}`
+      },
+      ifs: {
+        name: 'bad.build',
+        code: `[virtual=x86_64,bios +compress] boot = {
+    PATH=/proc/boot:/bin:/usr/bin
+    [+script] startup-script = {
+        display_msg "Booting custom QNX 8.0 image..."
+        devc-ser8250 &
+    }
+}`
+      }
+    };
+
+    function runQnxlint(name, src) {
+      const clean = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      const findings = [];
+      const add = (rule, sev, msg, fix) => findings.push({ rule, sev, msg, fix });
+      if (name.endsWith('.build')) {
+        if (!/\bprocnto\b|procnto-/i.test(clean)) add('QNX010', 'error', 'IFS buildfile missing procnto microkernel binary.', 'Add procnto-smp-instr (or procnto) inside boot = { ... }.');
+        if (!/\bstartup-[\w-]+/i.test(clean)) add('QNX011', 'warning', 'IFS buildfile missing startup-* board/architecture initializer.', 'Add startup-x86 or startup-qemu-* before procnto.');
+        return findings;
+      }
+      if (/\bMsgReceive\w*\s*\(/.test(clean) && !/\b(MsgReply|MsgError)\w*\s*\(/.test(clean) && !/\bMsgReceivePulse\w*\s*\(/.test(clean))
+        add('QNX001', 'error', 'MsgReceive() called without MsgReply()/MsgError() — clients remain permanently REPLY-blocked.', 'Check if (rcvid > 0) and call MsgReply(rcvid, ...) or MsgError(rcvid, err).');
+      if (/\bMsgSend\w*\s*\(/.test(clean) && !/\bTimerTimeout\s*\(/.test(clean))
+        add('QNX002', 'warning', 'MsgSend() invoked without arming TimerTimeout() first.', 'Call TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_REPLY, NULL, &ns, NULL) before MsgSend().');
+      if (/(PTHREAD_MUTEX_INITIALIZER|pthread_mutex_init\s*\()/.test(clean) && !/PTHREAD_PRIO_INHERIT/.test(clean))
+        add('QNX003', 'warning', 'Mutex initialized without PTHREAD_PRIO_INHERIT — susceptible to unbounded priority inversion.', 'Use pthread_mutexattr_setprotocol(&ma, PTHREAD_PRIO_INHERIT).');
+      const isrMatch = clean.match(/InterruptAttach\s*\([^,]+,\s*(\w+)/);
+      if (isrMatch) {
+        const fnRe = new RegExp(isrMatch[1] + '\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\}');
+        const body = (clean.match(fnRe) || ['', ''])[1];
+        if (/\b(printf|malloc|free|pthread_mutex_lock|sleep|MsgSend)\s*\(/.test(body))
+          add('QNX004', 'error', `ISR handler "${isrMatch[1]}()" calls blocking/allocating/I/O APIs in interrupt context.`, 'Return a static struct sigevent* or switch to InterruptAttachEvent() to wake a thread.');
+      }
+      if (/\bmmap_device_io\s*\(/.test(clean) && !/_NTO_TCTL_IO_PRIV/.test(clean))
+        add('QNX005', 'warning', 'mmap_device_io() called without ThreadCtl(_NTO_TCTL_IO_PRIV, 0).', 'Acquire I/O privilege via ThreadCtl(_NTO_TCTL_IO_PRIV, 0) before accessing I/O ports.');
+      if (/\bmmap_device_memory\s*\(/.test(clean) && !/(_NTO_TCTL_IO_PRIV|PROCMGR_AID_MEM_PHYS)/.test(clean))
+        add('QNX005', 'warning', 'mmap_device_memory() without _NTO_TCTL_IO_PRIV or PROCMGR_AID_MEM_PHYS ability.', 'Grant PROCMGR_AID_MEM_PHYS via procmgr_ability() or ThreadCtl(_NTO_TCTL_IO_PRIV, 0).');
+      if (/\b(ChannelCreate|dispatch_create|resmgr_attach)\s*\(/.test(clean) && !/(==\s*-1|==\s*NULL|<\s*0|!dpp|if\s*\(\s*!)/.test(clean))
+        add('QNX006', 'warning', 'Return value of QNX IPC/resource-manager creation API is unchecked.', 'Check for -1 / NULL immediately after ChannelCreate(), dispatch_create(), or resmgr_attach().');
+      if (/(for\s*\(\s*;\s*;\s*\)|while\s*\(\s*1\s*\))[\s\S]*\b(malloc|free)\s*\(/.test(clean))
+        add('QNX007', 'warning', 'Dynamic heap allocation (malloc/free) inside real-time wait loop introduces jitter.', 'Pre-allocate fixed stack or static buffers outside the control loop.');
+      if (/\bresmgr_attach\s*\(/.test(clean) && !/\biofunc_attr_init\s*\(/.test(clean))
+        add('QNX008', 'error', 'resmgr_attach() called without iofunc_attr_init() — uninitialized POSIX attribute struct.', 'Call iofunc_attr_init(&attr, S_IFNAM | 0666, 0, 0) before resmgr_attach().');
+      if (/\bpthread_create\s*\(/.test(clean) && !/(SCHED_FIFO|SCHED_RR|sched_priority)/.test(clean))
+        add('QNX009', 'info', 'pthread_create() called without explicit real-time scheduling policy/priority.', 'Configure SCHED_FIFO/SCHED_RR and sched_priority via pthread_attr_t.');
+      return findings;
+    }
+
+    function renderAudit() {
+      const name = document.getElementById('bufName').textContent;
+      const src = document.getElementById('codeEditor').value;
+      const list = runQnxlint(name, src);
+      const sum = document.getElementById('auditSummary');
+      const box = document.getElementById('findingsBox');
+      if (!list.length) {
+        sum.textContent = '0 findings · CLEAN PASS';
+        sum.style.color = '#34d399';
+        box.innerHTML = '<div class="callout ok"><strong>All 11 QNX 8.0 rules passed!</strong> Ready to cross-compile with <code>qcc</code> and deploy to QEMU.</div>';
+        return;
+      }
+      const errs = list.filter(x => x.sev === 'error').length;
+      const warns = list.filter(x => x.sev === 'warning').length;
+      sum.textContent = `${errs} error(s) · ${warns} warning(s) · ${list.length} total`;
+      sum.style.color = errs ? '#fb7185' : '#fbbf24';
+      box.innerHTML = list.map(f => `
+        <div class="finding ${f.sev}">
+          <div class="finding-head"><span>${f.rule}</span><span class="sev-${f.sev}">${f.sev.toUpperCase()}</span></div>
+          <div>${f.msg}</div>
+          <div style="color:var(--emerald);margin-top:4px;font-size:12px;">Fix: ${f.fix}</div>
+        </div>
+      `).join('');
+    }
+
+    function renderNav() {
+      const nav = document.getElementById('stepNav');
+      nav.innerHTML = STEPS.map((t, i) => `
+        <li><button class="step-btn ${i===cur?'active':''} ${completed.has(i)?'done':''}" data-idx="${i}">
+          <span class="step-num">${completed.has(i) ? '✓' : (i+1)}</span><span>${t}</span>
+        </button></li>
+      `).join('');
+      nav.querySelectorAll('.step-btn').forEach(b => b.addEventListener('click', () => goStep(+b.dataset.idx)));
+      document.querySelectorAll('.step-pane').forEach((p, i) => p.classList.toggle('active', i === cur));
+      document.getElementById('progText').textContent = `Step ${cur+1} of ${STEPS.length}`;
+      document.getElementById('progFill').style.width = `${((cur+1)/STEPS.length)*100}%`;
+      document.getElementById('prevBtn').disabled = cur === 0;
+      document.getElementById('nextBtn').textContent = cur === STEPS.length - 1 ? 'Mark Complete ✓' : 'Next Step →';
+    }
+
+    function goStep(i) {
+      completed.add(cur);
+      localStorage.setItem('qnx_lab_done', JSON.stringify([...completed]));
+      cur = Math.max(0, Math.min(STEPS.length - 1, i));
+      renderNav();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    document.getElementById('prevBtn').addEventListener('click', () => goStep(cur - 1));
+    document.getElementById('nextBtn').addEventListener('click', () => {
+      if (cur === STEPS.length - 1) { completed.add(cur); localStorage.setItem('qnx_lab_done', JSON.stringify([...completed])); renderNav(); }
+      else goStep(cur + 1);
+    });
+
+    document.querySelectorAll('.copy-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const pre = btn.parentElement.querySelector('pre');
+        navigator.clipboard?.writeText(pre.innerText);
+        btn.textContent = 'Copied!';
+        setTimeout(() => btn.textContent = 'Copy', 1500);
+      });
+    });
+
+    document.querySelectorAll('[data-sample]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const s = SAMPLES[btn.dataset.sample];
+        document.getElementById('bufName').textContent = s.name;
+        document.getElementById('codeEditor').value = s.code;
+        renderAudit();
+      });
+    });
+    document.getElementById('runAuditBtn').addEventListener('click', renderAudit);
+
+    const QUIZ = [
+      { q: '1. When MsgReceive() returns rcvid == 0 in QNX 8.0, what did you receive?', opts: ['A client message needing MsgReply()', 'A non-blocking pulse (no MsgReply required)', 'A fatal channel error'], ans: 1 },
+      { q: '2. Which API bounds how long MsgSend() waits for a dead server?', opts: ['TimerTimeout() with _NTO_TIMEOUT_REPLY', 'sleep()', 'pthread_join()'], ans: 0 },
+      { q: '3. How do you eliminate unbounded priority inversion on a shared QNX mutex?', opts: ['Use PTHREAD_MUTEX_INITIALIZER only', 'Set PTHREAD_PRIO_INHERIT on pthread_mutexattr_t', 'Call malloc() before locking'], ans: 1 },
+      { q: '4. What is safe inside an InterruptAttach() ISR handler?', opts: ['printf() for debugging', 'pthread_mutex_lock()', 'Returning a static struct sigevent* to wake a worker thread'], ans: 2 },
+      { q: '5. Which two components are mandatory in a bootable QNX 8.0 IFS .build file?', opts: ['startup-* and procnto', 'bash and python', 'systemd and grub'], ans: 0 }
+    ];
+    document.getElementById('quizBox').innerHTML = QUIZ.map((item, qi) => `
+      <div class="quiz-q">
+        <strong>${item.q}</strong>
+        ${item.opts.map((o, oi) => `<label><input type="radio" name="q${qi}" value="${oi}" /> ${o}</label>`).join('')}
+      </div>
+    `).join('');
+    document.getElementById('gradeQuizBtn').addEventListener('click', () => {
+      let score = 0;
+      QUIZ.forEach((item, qi) => {
+        const sel = document.querySelector(`input[name="q${qi}"]:checked`);
+        if (sel && +sel.value === item.ans) score++;
+      });
+      const el = document.getElementById('quizScore');
+      el.textContent = `Score: ${score} / ${QUIZ.length} ${score === QUIZ.length ? '🎉 QNX 8.0 Lab Mastered!' : '— review Steps 2–4 and retry!'}`;
+      el.style.color = score === QUIZ.length ? '#34d399' : '#fbbf24';
+    });
+
+    // Init playground with motor_bad.c
+    document.getElementById('bufName').textContent = SAMPLES.bad.name;
+    document.getElementById('codeEditor').value = SAMPLES.bad.code;
+    renderAudit();
+    renderNav();
+  </script>
+</body>
+</html>
